@@ -1,8 +1,196 @@
-﻿@{
-    ViewData["Title"] = "Home Page";
+﻿@model HomeViewModel
+@{
+    ViewData["Title"] = "Discover movies you will love";
+    bool isAuthenticated = User.Identity?.IsAuthenticated == true;
+    var featured = Model.Featured;
+
+    string TileGradient(string genre)
+    {
+        int hue = PosterHelper.Hue(genre);
+        return $"linear-gradient(145deg, hsl({hue}, 62%, 36%), hsl({(hue + 40) % 360}, 58%, 16%))";
+    }
 }
 
-<div class="text-center">
-    <h1 class="display-4">Welcome</h1>
-    <p>This is supposed to be like a cool home page, we'll work on that.</p>
+@if (featured != null)
+{
+    <section class="hero" style="--hero-grad: @PosterHelper.Gradient(featured.Film)">
+        @if (!string.IsNullOrWhiteSpace(featured.Film.PosterUrl))
+        {
+            <div class="hero-bg" style="background-image: url('@featured.Film.PosterUrl')"></div>
+        }
+        <div class="container-xl">
+          <div class="row align-items-end g-4">
+           <div class="col-lg-7">
+            <div class="hero-inner">
+                <span class="kicker">&#9733; Featured &middot; highest rated by the community</span>
+                <h1>@featured.Film.Title</h1>
+                <div class="meta">
+                    @if (featured.AverageRating.HasValue)
+                    {
+                        <span class="text-warning fw-bold">&#9733; @featured.AverageRating.Value.ToString("0.0")</span>
+                    }
+                    <span>@featured.Film.ReleaseDate?.Year</span>
+                    @if (featured.Film.RuntimeMinutes.HasValue)
+                    {
+                        <span>@featured.Film.RuntimeMinutes min</span>
+                    }
+                    @foreach (var g in featured.Film.FilmGenres.Select(fg => fg.Genre.Name).OrderBy(n => n).Take(3))
+                    {
+                        <span class="genre-chip">@g</span>
+                    }
+                </div>
+                <p class="lead">@featured.Film.Synopsis</p>
+                <div class="d-flex gap-2 flex-wrap">
+                    <a class="btn btn-primary btn-lg px-4" asp-controller="Movies" asp-action="Details" asp-route-id="@featured.Film.Id">View details</a>
+                    @if (isAuthenticated)
+                    {
+                        <a class="btn btn-light-glass btn-lg px-4" asp-controller="Recommendations" asp-action="Index">My recommendations</a>
+                    }
+                    else
+                    {
+                        <a class="btn btn-light-glass btn-lg px-4" asp-controller="Account" asp-action="Register">Get personal picks</a>
+                    }
+                </div>
+
+                <div class="hero-stats">
+                    <div><strong>@Model.FilmCount</strong><span>Movies</span></div>
+                    <div><strong>@Model.UserCount</strong><span>Members</span></div>
+                    <div><strong>@Model.RatingCount</strong><span>Ratings</span></div>
+                </div>
+            </div>
+           </div>
+           <div class="col-lg-4 offset-lg-1 d-none d-lg-block">
+               <a class="hero-poster" asp-controller="Movies" asp-action="Details" asp-route-id="@featured.Film.Id">
+                   <partial name="_Poster" model="featured.Film" />
+               </a>
+           </div>
+          </div>
+        </div>
+    </section>
+}
+
+<div class="container-xl">
+
+    @* ------------------------------------------------------ personalised row *@
+    @if (isAuthenticated)
+    {
+        <section class="section">
+            <div class="section-head">
+                <div>
+                    <h2>@(Model.RecommendedIsColdStart ? "Popular right now" : "Picked for you")</h2>
+                    <p>
+                        @if (Model.RecommendedIsColdStart)
+                        {
+                            <text>Rate or watch a few movies and we will personalise this row.</text>
+                        }
+                        else
+                        {
+                            <text>Based on your ratings, viewers with similar taste and films often watched together.</text>
+                        }
+                    </p>
+                </div>
+                <a class="see-all" asp-controller="Recommendations" asp-action="Index">See why &rarr;</a>
+            </div>
+            <div class="movie-row">
+                @foreach (var card in Model.Recommended)
+                {
+                    <partial name="_MovieCard" model="card" />
+                }
+            </div>
+        </section>
+    }
+    else
+    {
+        <section class="section">
+            <div class="cta-banner">
+                <div>
+                    <h3>Recommendations that actually fit your taste</h3>
+                    <p>Create a free account, rate a few movies, and CinemaFind learns what you like.</p>
+                </div>
+                <div class="d-flex gap-2">
+                    <a class="btn btn-primary px-4" asp-controller="Account" asp-action="Register">Create account</a>
+                    <a class="btn btn-outline-secondary px-4" asp-controller="Account" asp-action="Login">Sign in</a>
+                </div>
+            </div>
+        </section>
+    }
+
+    <section class="section">
+        <div class="section-head">
+            <div>
+                <h2>Top rated</h2>
+                <p>The community's favourites.</p>
+            </div>
+            <a class="see-all" asp-controller="Movies" asp-action="Index" asp-route-SortOrder="rating">Browse all &rarr;</a>
+        </div>
+        <div class="movie-row">
+            @foreach (var card in Model.TopRated)
+            {
+                <partial name="_MovieCard" model="card" />
+            }
+        </div>
+    </section>
+
+    <section class="section">
+        <div class="section-head">
+            <div>
+                <h2>Newest in the catalogue</h2>
+                <p>Latest releases first.</p>
+            </div>
+            <a class="see-all" asp-controller="Movies" asp-action="Index" asp-route-SortOrder="year_desc">Browse all &rarr;</a>
+        </div>
+        <div class="movie-row">
+            @foreach (var card in Model.Newest)
+            {
+                <partial name="_MovieCard" model="card" />
+            }
+        </div>
+    </section>
+
+    <section class="section">
+        <div class="section-head">
+            <div>
+                <h2>Browse by genre</h2>
+            </div>
+        </div>
+        <div class="genre-tiles">
+            @foreach (var genre in Model.Genres)
+            {
+                <a class="genre-tile" style="--tile-grad: @TileGradient(genre.Name)"
+                   asp-controller="Movies" asp-action="Index" asp-route-SelectedGenreIds="@genre.Id">
+                    <strong>@genre.Name</strong>
+                    <span>@genre.Count movies</span>
+                </a>
+            }
+        </div>
+    </section>
+
+    <section class="section mt-3">
+        <div class="section-head">
+            <div>
+                <h2>How CinemaFind works</h2>
+                <p>Better movie nights in three simple steps.</p>
+            </div>
+        </div>
+        <div class="steps">
+            <div class="step">
+                <div class="num">1</div>
+                <h3>Rate what you have watched</h3>
+                <p>Give a movie 1 to 10 stars. The more you rate, the better we get to know you.</p>
+                <span class="tag">Takes seconds</span>
+            </div>
+            <div class="step">
+                <div class="num">2</div>
+                <h3>Get picks made for you</h3>
+                <p>We look at what viewers with a similar taste loved and what people often watch together.</p>
+                <span class="tag">Personal recommendations</span>
+            </div>
+            <div class="step">
+                <div class="num">3</div>
+                <h3>Know your match</h3>
+                <p>Every pick shows how well it fits you and why we chose it.</p>
+                <span class="tag">Match score</span>
+            </div>
+        </div>
+    </section>
 </div>

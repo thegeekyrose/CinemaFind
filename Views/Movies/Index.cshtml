@@ -1,212 +1,128 @@
-﻿@model CinemaFind.Models.ViewModels.MovieIndexViewModel
-
+﻿@model MovieIndexViewModel
 @{
-    ViewData["Title"] = "Movies";
+    ViewData["Title"] = "Browse movies";
+
+    string Sel(string value) => Model.SortOrder == value ? "selected" : string.Empty;
 }
 
-<div class="container py-4">
-
-    <div class="mb-4">
-        <h1 class="display-5 fw-bold">Discover Movies</h1>
-        <p class="text-muted">
-            Search, explore, and discover movies.
-        </p>
+<div class="container-xl">
+    <div class="page-head">
+        <h1>Browse movies</h1>
+        <p>Search by title, actor or director, and filter by genre, year, rating and length.</p>
     </div>
 
-    <!-- Search and filters -->
-    <form asp-controller="Movies"
-          asp-action="Index"
-          method="get"
-          class="card card-body shadow-sm mb-4">
-
-        <div class="row g-3">
-            <div asp-validation-summary="ModelOnly"
-                 class="text-danger small mb-3">
-            </div>
-
-            <div class="col-12 col-md-6">
-                <label class="form-label">Movie title</label>
-                <input type="text"
-                       name="searchQuery"
-                       value="@Model.SearchQuery"
-                       class="form-control"
-                       placeholder="Search movies..." />
-            </div>
-
-            <div class="col-12 col-md-3">
-                <label class="form-label">Genre</label>
-                <select name="genreId"
-                        class="form-select">
-                    <option value="">All genres</option>
-
-                    @foreach (var genre in Model.Genres)
-                    {
-                        <option value="@genre.Value"
-                                selected="@(genre.Value == Model.SelectedGenreId?.ToString())">
-                            @genre.Text
-                        </option>
-                    }
-                </select>
-            </div>
-
-
-            <div class="row g-3 mb-3">
-
-                <div class="col-12 col-md-6">
-                    <label asp-for="FromYear" class="form-label">
-                        Release year from
-                    </label>
-
-                    <input asp-for="FromYear"
-                           type="number"
-                           class="form-control"
-                           placeholder="e.g. 2000"
-                           min="1888"
-                           max="@DateTime.Today.Year"
-                           step="1" />
-
-                    <span asp-validation-for="FromYear"
-                          class="text-danger small"></span>
-                </div>
-
-                <div class="col-12 col-md-6">
-                    <label asp-for="ToYear" class="form-label">
-                        Release year to
-                    </label>
-
-                    <input asp-for="ToYear"
-                           type="number"
-                           class="form-control"
-                           placeholder="e.g. 2020"
-                           min="1888"
-                           max="@DateTime.Today.Year"
-                           step="1" />
-
-                    <span asp-validation-for="ToYear"
-                          class="text-danger small"></span>
-                </div>
-
-            </div>
-
-
-            <div class="col-12 col-md-6">
-                <label class="form-label">Sort by</label>
-                <select name="sortOrder"
-                        class="form-select">
-                    <option value="title"
-                            selected="@(Model.SortOrder == "title")">
-                        Title (A-Z)
-                    </option>
-
-                    <option value="year"
-                            selected="@(Model.SortOrder == "year")">
-                        Release year (Newest)
-                    </option>
-                    <option value="quick"
-                            selected="@(Model.SortOrder == "quick")">
-                        Title (Quick Sort)
-                    </option>
-                </select>
-            </div>
-
-            <div class="col-12 col-md-6 d-flex align-items-end gap-2">
-                <button type="submit" class="btn btn-primary">
-                    Apply filters
-                </button>
-
-                <a asp-controller="Movies"
-                   asp-action="Index"
-                   class="btn btn-outline-secondary">
-                    Clear
-                </a>
-            </div>
-
-        </div>
-    </form>
-
-    <!-- Results -->
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <h2 class="h4 mb-0">Movie collection</h2>
-
-        <span class="badge bg-secondary">
-            @Model.Films.Count movies
-        </span>
-    </div>
-
-    @if (!Model.Films.Any())
-    {
-        <div class="alert alert-info">
-            No movies match your search criteria.
-        </div>
-    }
-    else
-    {
+    <form method="get" asp-controller="Movies" asp-action="Index" id="filterForm">
         <div class="row g-4">
 
-            @foreach (var film in Model.Films)
-            {
-                <div class="col-12 col-sm-6 col-lg-4 col-xl-3">
+            @* ============================================================ filters *@
+            <div class="col-lg-3">
+                <button class="btn btn-outline-secondary w-100 mb-3 d-lg-none" type="button"
+                        data-bs-toggle="collapse" data-bs-target="#filterCollapse">
+                    Show / hide filters
+                </button>
 
-                    <div class="card h-100 shadow-sm">
+                <div class="collapse d-lg-block" id="filterCollapse">
+                    <div class="filter-panel">
+                        <div asp-validation-summary="ModelOnly" class="text-danger small"></div>
 
-                        @if (!string.IsNullOrWhiteSpace(film.PosterUrl))
-                        {
-                            <img src="@film.PosterUrl"
-                                 class="card-img-top"
-                                 alt="Poster for @film.Title"
-                                 style="height: 300px; object-fit: cover;" />
-                        }
-                        else
-                        {
-                            <div class="bg-dark text-white d-flex
-                                                    align-items-center justify-content-center"
-                                 style="height: 300px;">
-                                <span class="text-center px-3">
-                                    @film.Title
-                                </span>
+                        <h3>Search</h3>
+                        <input asp-for="SearchQuery" class="form-control" placeholder="Title, actor, director..." />
+
+                        <h3>Genres</h3>
+                        <div class="chip-group">
+                            @foreach (var genre in Model.Genres)
+                            {
+                                int genreId = int.Parse(genre.Value);
+                                <label class="chip">
+                                    <input type="checkbox" name="SelectedGenreIds" value="@genre.Value"
+                                           checked="@Model.SelectedGenreIds.Contains(genreId)" />
+                                    <span>@genre.Text</span>
+                                </label>
+                            }
+                        </div>
+
+                        <h3>Release year</h3>
+                        <div class="row g-2">
+                            <div class="col-6">
+                                <input asp-for="FromYear" class="form-control" placeholder="From" />
                             </div>
-                        }
-
-                    <div class="card-body d-flex flex-column">
-
-                        <h3 class="h5 card-title">
-                            @film.Title
-                        </h3>
-
-                        <p class="text-muted small">
-                            @(film.ReleaseDate?.Year.ToString()
-                                                    ?? "Year unknown")
-
-                        @if (film.RuntimeMinutes.HasValue)
-                                {
-                                    <span>
-                                        · @film.RuntimeMinutes min
-                                    </span>
-                                }
-                            </p>
-
-                            <div class="mb-3">
-                                @foreach (var link in film.FilmGenres)
-                                {
-                                    <span class="badge bg-secondary me-1 mb-1">
-                                        @link.Genre.Name
-                                    </span>
-                                }
+                            <div class="col-6">
+                                <input asp-for="ToYear" class="form-control" placeholder="To" />
                             </div>
+                        </div>
+                        <span asp-validation-for="FromYear" class="text-danger small d-block"></span>
+                        <span asp-validation-for="ToYear" class="text-danger small d-block"></span>
 
-                            <a asp-controller="Movies"
-                               asp-action="Details"
-                               asp-route-id="@film.Id"
-                               class="btn btn-primary mt-auto">
-                                View details
-                            </a>
+                        <h3>Minimum rating</h3>
+                        <select name="MinRating" class="form-select">
+                            <option value="">Any</option>
+                            <option value="5" selected="@(Model.MinRating == 5)">5+ and up</option>
+                            <option value="6" selected="@(Model.MinRating == 6)">6+ and up</option>
+                            <option value="7" selected="@(Model.MinRating == 7)">7+ and up</option>
+                            <option value="8" selected="@(Model.MinRating == 8)">8+ and up</option>
+                        </select>
+                        <span asp-validation-for="MinRating" class="text-danger small d-block"></span>
 
+                        <h3>Maximum runtime</h3>
+                        <select name="MaxRuntime" class="form-select">
+                            <option value="">Any length</option>
+                            <option value="100" selected="@(Model.MaxRuntime == 100)">Up to 100 min</option>
+                            <option value="120" selected="@(Model.MaxRuntime == 120)">Up to 120 min</option>
+                            <option value="150" selected="@(Model.MaxRuntime == 150)">Up to 150 min</option>
+                            <option value="180" selected="@(Model.MaxRuntime == 180)">Up to 180 min</option>
+                        </select>
+                        <span asp-validation-for="MaxRuntime" class="text-danger small d-block"></span>
+
+                        <div class="d-grid gap-2 mt-4">
+                            <button type="submit" class="btn btn-primary">Apply filters</button>
+                            @if (Model.HasActiveFilters)
+                            {
+                                <a class="btn btn-outline-secondary" asp-controller="Movies" asp-action="Index">Clear all</a>
+                            }
                         </div>
                     </div>
                 </div>
-            }
+            </div>
 
+            @* ============================================================ results *@
+            <div class="col-lg-9">
+                <div class="results-bar">
+                    <div class="count">
+                        @Model.Movies.Count <span class="text-muted fw-normal">of @Model.TotalFilms movies</span>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <label for="sortOrder" class="form-label mb-0">Sort by</label>
+                        <select id="sortOrder" name="SortOrder" class="form-select form-select-sm w-auto" data-autosubmit>
+                            <option value="title" selected="@(Model.SortOrder == "title")">Title (A-Z)</option>
+                            <option value="title_desc" selected="@(Model.SortOrder == "title_desc")">Title (Z-A)</option>
+                            <option value="rating" selected="@(Model.SortOrder == "rating")">Highest rated</option>
+                            <option value="popular" selected="@(Model.SortOrder == "popular")">Most watched</option>
+                            <option value="year_desc" selected="@(Model.SortOrder == "year_desc")">Newest first</option>
+                            <option value="year" selected="@(Model.SortOrder == "year")">Oldest first</option>
+                            <option value="runtime" selected="@(Model.SortOrder == "runtime")">Shortest first</option>
+                        </select>
+                    </div>
+                </div>
+
+                @if (Model.Movies.Count == 0)
+                {
+                    <div class="empty-state">
+                        <div class="big">&#127910;</div>
+                        <h3 class="mt-2">No movies match your filters</h3>
+                        <p>Try removing a filter or searching for something else.</p>
+                        <a class="btn btn-outline-primary" asp-controller="Movies" asp-action="Index">Reset everything</a>
+                    </div>
+                }
+                else
+                {
+                    <div class="grid-movies">
+                        @foreach (var card in Model.Movies)
+                        {
+                            <partial name="_MovieCard" model="card" />
+                        }
+                    </div>
+                }
+            </div>
         </div>
-    }
-
+    </form>
 </div>

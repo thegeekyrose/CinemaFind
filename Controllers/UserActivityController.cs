@@ -2,6 +2,7 @@
 using CinemaFind.Data;
 using CinemaFind.Models;
 using CinemaFind.Models.ViewModels;
+using CinemaFind.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -14,13 +15,16 @@ namespace CinemaFind.Controllers
     {
         private readonly ApplicationDbContext _context;
         private readonly UserManager<ApplicationUser> _userManager;
+        private readonly IRecommendationService _recommendations;
 
         public UserActivityController(
             ApplicationDbContext context,
-            UserManager<ApplicationUser> userManager)
+            UserManager<ApplicationUser> userManager,
+            IRecommendationService recommendations)
         {
             _context = context;
             _userManager = userManager;
+            _recommendations = recommendations;
         }
 
         // POST: /UserActivity/RateMovie
@@ -46,7 +50,6 @@ namespace CinemaFind.Controllers
                 return NotFound();
             }
 
-            // Always obtain the user ID from the authenticated account.
             var userId = _userManager.GetUserId(User);
 
             if (userId == null)
@@ -78,6 +81,8 @@ namespace CinemaFind.Controllers
             }
 
             await _context.SaveChangesAsync();
+
+            _recommendations.Invalidate();
 
             TempData["StatusMessage"] = "Your rating has been saved.";
 
@@ -136,6 +141,8 @@ namespace CinemaFind.Controllers
             history.ViewedAt = DateTime.UtcNow;
 
             await _context.SaveChangesAsync();
+
+            _recommendations.Invalidate();
 
             TempData["StatusMessage"] =
                 model.Progress == 100

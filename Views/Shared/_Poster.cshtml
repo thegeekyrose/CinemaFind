@@ -1,0 +1,11 @@
+﻿@model Film
+<div class="poster-box" style="background: @PosterHelper.Gradient(Model)">
+    <div class="poster-fallback">
+        <span class="poster-year">@(Model.ReleaseDate?.Year)</span>
+        <span class="poster-name">@Model.Title</span>
+    </div>
+    @if (!string.IsNullOrWhiteSpace(Model.PosterUrl))
+    {
+        <img src="@Model.PosterUrl" alt="Poster of @Model.Title" loading="lazy" onerror="this.remove()" />
+    }
+</div>

@@ -1,0 +1,182 @@
+﻿@model InsightsViewModel
+@{
+    ViewData["Title"] = "How the algorithms work";
+    var s = Model.Settings;
+    var eval = Model.Evaluation;
+    string Pct(double v) => (v * 100).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%";
+    string Num(double v) => v.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+    int clusterIndex = 0;
+}
+
+<div class="container-xl">
+    <div class="page-head">
+        <h1>Under the hood</h1>
+        <p>Live results of the three algorithms on the current data (@Model.FilmCount movies, @Model.TotalUsers users, @Model.RatingCount ratings).</p>
+    </div>
+
+    <div class="pipeline">
+        <div class="pipe-step">
+            <div class="badge-n">Step 1 &middot; Candidates</div>
+            <h3>DBSCAN</h3>
+            <p>Groups users with similar genre preferences. Films liked by your group become candidates.</p>
+        </div>
+        <div class="pipe-step">
+            <div class="badge-n">Step 2 &middot; Candidates</div>
+            <h3>Apriori</h3>
+            <p>Finds films that are frequently watched together; your history triggers matching rules.</p>
+        </div>
+        <div class="pipe-step">
+            <div class="badge-n">Step 3 &middot; Classification</div>
+            <h3>ID3 decision tree</h3>
+            <p>Trained on <em>your</em> ratings, it estimates how likely you are to like every candidate.</p>
+        </div>
+        <div class="pipe-step">
+            <div class="badge-n">Step 4 &middot; Ranking</div>
+            <h3>Hybrid score</h3>
+            <p>@((int)(s.Weights.Id3 * 100))% ID3 + @((int)(s.Weights.Apriori * 100))% Apriori + @((int)(s.Weights.Cluster * 100))% DBSCAN.</p>
+        </div>
+    </div>
+
+    @* ============================================================ DBSCAN *@
+    <div class="panel mb-4">
+        <h3>1. DBSCAN &mdash; taste groups</h3>
+        <p class="hint">
+            Each user is a vector of genre preferences (cosine distance).
+            Parameters: &epsilon; = @Num(s.Eps), minPts = @s.MinPts.
+        </p>
+
+        <div class="kv mb-3">
+            <div><small>Users clustered</small><b>@Model.ClusteredUsers</b></div>
+            <div><small>Clusters found</small><b>@Model.Clusters.Count</b></div>
+            <div><small>Noise (no group)</small><b>@Model.NoiseUsers</b></div>
+            <div><small>Not enough data</small><b>@(Model.TotalUsers - Model.ClusteredUsers - Model.NoiseUsers)</b></div>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table align-middle mb-0">
+                <thead>
+                    <tr><th>Group</th><th>Members</th><th>Defining genres</th><th style="width:35%">Share of clustered users</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var cluster in Model.Clusters)
+                    {
+                        clusterIndex++;
+                        <tr>
+                            <td>
+                                <strong>Group @clusterIndex</strong>
+                                @if (cluster.IsCurrentUserCluster)
+                                {
+                                    <span class="tag-pill green ms-1">you</span>
+                                }
+                            </td>
+                            <td>@cluster.Size</td>
+                            <td>
+                                @foreach (var genre in cluster.TopGenres)
+                                {
+                                    <span class="tag-pill me-1">@genre</span>
+                                }
+                            </td>
+                            <td>
+                                <div class="eval-bar"><i style="width:@((int)Math.Round(100.0 * cluster.Size / Math.Max(1, Model.ClusteredUsers)))%"></i></div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    @* ============================================================ Apriori *@
+    <div class="panel mb-4">
+        <h3>2. Apriori &mdash; films watched together</h3>
+        <p class="hint">
+            Transactions = films each user has seen. Minimum support @Pct(s.MinSupport),
+            minimum confidence @Pct(s.MinConfidence), minimum lift @Num(s.MinLift).
+            @Model.FrequentItemsetCount frequent itemsets &rarr; <strong>@Model.RuleCount rules</strong> (up to 3 films each). Strongest film-to-film rules:
+        </p>
+
+        <div class="table-responsive">
+            <table class="table align-middle mb-0">
+                <thead>
+                    <tr><th>If a user watched</th><th>they also watch</th><th>Support</th><th>Confidence</th><th>Lift</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var rule in Model.TopRules)
+                    {
+                        <tr>
+                            <td>@string.Join(" + ", rule.Antecedent)</td>
+                            <td>@string.Join(" + ", rule.Consequent)</td>
+                            <td>@Pct(rule.Support)</td>
+                            <td>@Pct(rule.Confidence)</td>
+                            <td><strong>@Num(rule.Lift)</strong></td>
+                        </tr>
+                    }
+                    @if (Model.TopRules.Count == 0)
+                    {
+                        <tr><td colspan="5" class="text-muted">No rules reach the thresholds yet. Add more viewing history.</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    @* ============================================================ ID3 *@
+    <div class="panel mb-4">
+        <h3>3. ID3 &mdash; your personal decision tree</h3>
+        <p class="hint">
+            Trained on your @Model.UserRatingsCount ratings (7 or more = "likes").
+            Every node splits on the attribute with the highest information gain.
+        </p>
+
+        @if (Model.TreeText != null)
+        {
+            <pre class="tree">@Model.TreeText</pre>
+        }
+        else
+        {
+            <div class="alert alert-info mb-0">
+                Not enough data to build your tree. Rate at least @s.MinRatingsForTree movies, including some you like and some you do not.
+            </div>
+        }
+    </div>
+
+    @* ============================================================ evaluation *@
+    <div class="panel mb-4">
+        <h3>Does it work? &mdash; hold-out evaluation</h3>
+        <p class="hint">
+            25% of every user's liked films (@eval.HiddenLiked films, @eval.Users users) were hidden. We trained on the rest
+            and checked how many hidden films appear in the top @eval.K recommendations (recall@@@eval.K).
+        </p>
+
+        <div class="table-responsive">
+            <table class="table align-middle mb-0">
+                <thead><tr><th>Method</th><th>Hidden films found</th><th style="width:40%">Recall@@@eval.K</th></tr></thead>
+                <tbody>
+                    <tr>
+                        <td class="text-muted">Baseline: most popular unseen films</td>
+                        <td>@eval.BaselineHits</td>
+                        <td>
+                            <div class="d-flex align-items-center gap-2">
+                                <div class="eval-bar base flex-grow-1"><i style="width:@((int)Math.Round(eval.BaselineRecall * 100))%"></i></div>
+                                <b>@Pct(eval.BaselineRecall)</b>
+                            </div>
+                        </td>
+                    </tr>
+                    @foreach (var row in eval.Rows)
+                    {
+                        <tr>
+                            <td>@row.Label</td>
+                            <td>@row.Hits</td>
+                            <td>
+                                <div class="d-flex align-items-center gap-2">
+                                    <div class="eval-bar flex-grow-1"><i style="width:@((int)Math.Round(row.Recall * 100))%"></i></div>
+                                    <b>@Pct(row.Recall)</b>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>

@@ -1,13 +1,15 @@
-﻿
-using CinemaFind.Algorithms;
+﻿using CinemaFind.Algorithms;
 using CinemaFind.Data;
 using CinemaFind.Models;
 using CinemaFind.Models.ViewModels;
+using CinemaFind.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Authorization;
+using System.Diagnostics;
 
 namespace CinemaFind.Controllers
 {
@@ -16,13 +18,16 @@ namespace CinemaFind.Controllers
     {
         private readonly ApplicationDbContext _context;
         private readonly UserManager<ApplicationUser> _userManager;
+        private readonly IRecommendationService _recommendations;
 
         public MoviesController(
             ApplicationDbContext context,
-            UserManager<ApplicationUser> userManager)
+            UserManager<ApplicationUser> userManager,
+            IRecommendationService recommendations)
         {
             _context = context;
             _userManager = userManager;
+            _recommendations = recommendations;
         }
 
         // GET: /Movies
@@ -58,95 +63,64 @@ namespace CinemaFind.Controllers
                     "The ending year must be greater than or equal to the starting year.");
             }
 
-            var query = _context.Films
-                .Include(f => f.FilmGenres)
-                    .ThenInclude(fg => fg.Genre)
-                .AsQueryable();
+            bool validYearFilters =
+                ModelState.GetFieldValidationState(nameof(model.FromYear)) != ModelValidationState.Invalid &&
+                ModelState.GetFieldValidationState(nameof(model.ToYear)) != ModelValidationState.Invalid;
 
-            // Search by movie title.
+            bool validOtherFilters =
+                ModelState.GetFieldValidationState(nameof(model.MinRating)) != ModelValidationState.Invalid &&
+                ModelState.GetFieldValidationState(nameof(model.MaxRuntime)) != ModelValidationState.Invalid;
+
+            var snapshot = await _recommendations.GetSnapshotAsync();
+            var all = snapshot.CardList;
+
+            // ---------- 1. LINEAR SEARCH over title, synopsis, director and cast ----------
+            var timer = Stopwatch.StartNew();
+
+            IReadOnlyList<MovieCardViewModel> candidates = all;
+            int comparisons = all.Count;
+
             if (!string.IsNullOrWhiteSpace(model.SearchQuery))
             {
-                query = query.Where(f =>
-                    f.Title.Contains(model.SearchQuery));
+                var terms = model.SearchQuery
+                    .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+                var search = LinearSearch.Search(all, card => MatchesAllTerms(card, terms));
+
+                candidates = search.Matches;
+                comparisons = search.Comparisons;
             }
 
-            // Filter by genre.
-            if (model.SelectedGenreId.HasValue)
-            {
-                query = query.Where(f =>
-                    f.FilmGenres.Any(fg =>
-                        fg.GenreId == model.SelectedGenreId.Value));
-            }
+            // ---------- 2. FILTERING by several criteria (also a linear scan) ----------
+            var selectedGenres = new HashSet<int>(model.SelectedGenreIds);
 
-            // Apply year filters only if both entries are valid.
-            bool validYearFilters =
-                ModelState.GetFieldValidationState(
-                    nameof(model.FromYear)) !=
-                    Microsoft.AspNetCore.Mvc.ModelBinding.ModelValidationState.Invalid
-                &&
-                ModelState.GetFieldValidationState(
-                    nameof(model.ToYear)) !=
-                    Microsoft.AspNetCore.Mvc.ModelBinding.ModelValidationState.Invalid;
+            var filtered = LinearSearch.Search(candidates, card =>
+                PassesFilters(card, model, selectedGenres, validYearFilters, validOtherFilters));
 
-            if (validYearFilters)
-            {
-                // Lower boundary: release year >= FromYear.
-                if (model.FromYear.HasValue)
-                {
-                    query = query.Where(f =>
-                        f.ReleaseDate.HasValue &&
-                        f.ReleaseDate.Value.Year >= model.FromYear.Value);
-                }
+            var results = filtered.Matches;
+            comparisons += filtered.Comparisons;
 
-                // Upper boundary: release year <= ToYear.
-                if (model.ToYear.HasValue)
-                {
-                    query = query.Where(f =>
-                        f.ReleaseDate.HasValue &&
-                        f.ReleaseDate.Value.Year <= model.ToYear.Value);
-                }
-            }
+            timer.Stop();
+            double searchMs = timer.Elapsed.TotalMilliseconds;
 
-            // Retrieve the filtered results.
-            var films = await query.ToListAsync();
+            // ---------- 3. QUICK SORT ----------
+            timer.Restart();
+            QuickSort.Sort(results, GetComparison(model.SortOrder));
+            timer.Stop();
 
-            // Sorting.
-            switch (model.SortOrder)
-            {
-                case "year":
-                    films = films
-                        .OrderBy(f => f.ReleaseDate)
-                        .ToList();
-                    break;
+            model.Movies = results;
+            model.TotalFilms = all.Count;
+            model.SearchComparisons = comparisons;
+            model.SearchMilliseconds = searchMs;
+            model.SortMilliseconds = timer.Elapsed.TotalMilliseconds;
 
-                case "year_desc":
-                    films = films
-                        .OrderByDescending(f => f.ReleaseDate)
-                        .ToList();
-                    break;
-
-                case "quick":
-                    QuickSort.Sort(films);
-                    break;
-
-                default:
-                    films = films
-                        .OrderBy(f => f.Title)
-                        .ToList();
-                    break;
-            }
-
-            model.Films = films;
-
-            // Populate genre dropdown.
-            model.Genres = await _context.Genres
-                .OrderBy(g => g.Name)
+            model.Genres = snapshot.Genres
                 .Select(g => new SelectListItem
                 {
                     Value = g.Id.ToString(),
                     Text = g.Name
                 })
-                .ToListAsync();
+                .ToList();
 
             return View(model);
         }
@@ -162,6 +136,8 @@ namespace CinemaFind.Controllers
             var film = await _context.Films
                 .Include(f => f.FilmGenres)
                     .ThenInclude(fg => fg.Genre)
+                .Include(f => f.FilmPeople)
+                    .ThenInclude(fp => fp.Person)
                 .FirstOrDefaultAsync(f => f.Id == id);
 
             if (film == null)
@@ -183,6 +159,7 @@ namespace CinemaFind.Controllers
             int? userRating = null;
             int? viewingProgress = null;
             bool hasViewingHistory = false;
+            RecommendedFilmViewModel? match = null;
 
             var userId = _userManager.GetUserId(User);
 
@@ -205,7 +182,21 @@ namespace CinemaFind.Controllers
                     hasViewingHistory = true;
                     viewingProgress = history.Progress;
                 }
+
+                // Personal match (null when the user has already seen the film).
+                match = await _recommendations.GetMatchAsync(userId, film.Id);
             }
+
+            var directors = film.FilmPeople
+                .Where(p => p.Role == "Director")
+                .Select(p => p.Person.Name)
+                .ToList();
+
+            var cast = film.FilmPeople
+                .Where(p => p.Role == "Actor")
+                .OrderBy(p => p.CastOrder ?? int.MaxValue)
+                .Select(p => p.Person.Name)
+                .ToList();
 
             var viewModel = new MovieDetailsViewModel
             {
@@ -214,11 +205,135 @@ namespace CinemaFind.Controllers
                 RatingCount = ratingCount,
                 UserRating = userRating,
                 ViewingProgress = viewingProgress,
-                HasViewingHistory = hasViewingHistory
+                HasViewingHistory = hasViewingHistory,
+                Director = directors.Count > 0 ? string.Join(", ", directors) : null,
+                Cast = cast,
+                Match = match,
+                AlsoWatched = await _recommendations.GetAlsoWatchedAsync(film.Id, 8)
             };
 
             return View(viewModel);
         }
 
+        // ------------------------------------------------------------------ helpers
+        private static bool MatchesAllTerms(MovieCardViewModel card, string[] terms)
+        {
+            // Every search word must appear in the title, synopsis, director or cast.
+            foreach (var term in terms)
+            {
+                bool found =
+                    LinearSearch.ContainsIgnoreCase(card.Film.Title, term) ||
+                    LinearSearch.ContainsIgnoreCase(card.Film.Synopsis, term) ||
+                    LinearSearch.ContainsIgnoreCase(card.Director, term) ||
+                    card.Cast.Any(name => LinearSearch.ContainsIgnoreCase(name, term));
+
+                if (!found)
+                    return false;
+            }
+
+            return true;
+        }
+
+        private static bool PassesFilters(
+            MovieCardViewModel card,
+            MovieIndexViewModel model,
+            HashSet<int> selectedGenres,
+            bool validYearFilters,
+            bool validOtherFilters)
+        {
+            var film = card.Film;
+
+            // Genre: the film must have at least one of the selected genres.
+            if (selectedGenres.Count > 0 &&
+                !film.FilmGenres.Any(fg => selectedGenres.Contains(fg.GenreId)))
+            {
+                return false;
+            }
+
+            if (validYearFilters)
+            {
+                if (model.FromYear.HasValue &&
+                    (!film.ReleaseDate.HasValue || film.ReleaseDate.Value.Year < model.FromYear.Value))
+                {
+                    return false;
+                }
+
+                if (model.ToYear.HasValue &&
+                    (!film.ReleaseDate.HasValue || film.ReleaseDate.Value.Year > model.ToYear.Value))
+                {
+                    return false;
+                }
+            }
+
+            if (validOtherFilters)
+            {
+                if (model.MinRating.HasValue && model.MinRating.Value > 0 &&
+                    (!card.AverageRating.HasValue || card.AverageRating.Value < model.MinRating.Value))
+                {
+                    return false;
+                }
+
+                if (model.MaxRuntime.HasValue &&
+                    (!film.RuntimeMinutes.HasValue || film.RuntimeMinutes.Value > model.MaxRuntime.Value))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static int ByTitle(MovieCardViewModel a, MovieCardViewModel b)
+        {
+            return string.Compare(a.Film.Title, b.Film.Title, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static Comparison<MovieCardViewModel> GetComparison(string? sortOrder)
+        {
+            switch (sortOrder)
+            {
+                case "title_desc":
+                    return (a, b) => ByTitle(b, a);
+
+                case "year":
+                    return (a, b) =>
+                    {
+                        int c = Nullable.Compare(a.Film.ReleaseDate, b.Film.ReleaseDate);
+                        return c != 0 ? c : ByTitle(a, b);
+                    };
+
+                case "year_desc":
+                    return (a, b) =>
+                    {
+                        int c = Nullable.Compare(b.Film.ReleaseDate, a.Film.ReleaseDate);
+                        return c != 0 ? c : ByTitle(a, b);
+                    };
+
+                case "rating":
+                    return (a, b) =>
+                    {
+                        int c = (b.AverageRating ?? -1).CompareTo(a.AverageRating ?? -1);
+                        return c != 0 ? c : ByTitle(a, b);
+                    };
+
+                case "runtime":
+                    return (a, b) =>
+                    {
+                        int c = (a.Film.RuntimeMinutes ?? int.MaxValue)
+                            .CompareTo(b.Film.RuntimeMinutes ?? int.MaxValue);
+                        return c != 0 ? c : ByTitle(a, b);
+                    };
+
+                case "popular":
+                    return (a, b) =>
+                    {
+                        int c = b.ViewCount.CompareTo(a.ViewCount);
+                        return c != 0 ? c : ByTitle(a, b);
+                    };
+
+                default:
+                    return ByTitle;
+            }
+        }
     }
 }

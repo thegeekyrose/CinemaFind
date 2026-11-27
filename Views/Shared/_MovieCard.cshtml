@@ -1,0 +1,38 @@
+﻿@model MovieCardViewModel
+@{
+    var film = Model.Film;
+    var genreNames = string.Join(" · ", film.FilmGenres.Select(g => g.Genre.Name).OrderBy(n => n).Take(3));
+}
+<a class="movie-card" asp-controller="Movies" asp-action="Details" asp-route-id="@film.Id">
+    <div class="poster-wrap" style="position:relative">
+        <partial name="_Poster" model="film" />
+
+        @if (Model.MatchPercent.HasValue)
+        {
+            <span class="pill pill-match" title="Personal match: @Model.MatchPercent%">&#10003; @Model.MatchPercent%</span>
+        }
+
+        @if (Model.AverageRating.HasValue)
+        {
+            <span class="pill pill-rating @PosterHelper.RatingClass(Model.AverageRating)" title="Average rating from @Model.RatingCount ratings">
+                &#9733; @Model.AverageRating.Value.ToString("0.0")
+            </span>
+        }
+
+        <div class="poster-overlay">
+            @if (!string.IsNullOrEmpty(Model.Reason))
+            {
+                <div class="reason">@Model.Reason</div>
+            }
+            <div class="genres">@genreNames</div>
+        </div>
+    </div>
+    <div class="title">@film.Title</div>
+    <div class="sub">
+        @(film.ReleaseDate?.Year.ToString() ?? "")
+        @if (film.RuntimeMinutes.HasValue)
+        {
+            <text> · @film.RuntimeMinutes min</text>
+        }
+    </div>
+</a>

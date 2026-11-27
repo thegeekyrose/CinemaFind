@@ -1,9 +1,12 @@
 ﻿
+using CinemaFind.Data;
 using CinemaFind.Models;
 using CinemaFind.Models.ViewModels;
+using CinemaFind.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace CinemaFind.Controllers
 {
@@ -12,13 +15,19 @@ namespace CinemaFind.Controllers
     {
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly SignInManager<ApplicationUser> _signInManager;
+        private readonly ApplicationDbContext _context;
+        private readonly IRecommendationService _recommendations;
 
         public AccountController(
             UserManager<ApplicationUser> userManager,
-            SignInManager<ApplicationUser> signInManager)
+            SignInManager<ApplicationUser> signInManager,
+            ApplicationDbContext context,
+            IRecommendationService recommendations)
         {
             _userManager = userManager;
             _signInManager = signInManager;
+            _context = context;
+            _recommendations = recommendations;
         }
 
         // GET: /Account/Register
@@ -174,8 +183,38 @@ namespace CinemaFind.Controllers
             {
                 DisplayName = user.DisplayName ?? user.UserName ?? "User",
                 Email = user.Email ?? string.Empty,
-                ProfilePictureUrl = user.ProfilePictureUrl
+                ProfilePictureUrl = user.ProfilePictureUrl,
+                Taste = await _recommendations.GetTasteProfileAsync(user.Id)
             };
+
+            // Latest viewing history, together with the user's own rating.
+            var history = await _context.ViewingHistories
+                .AsNoTracking()
+                .Where(h => h.UserId == user.Id)
+                .Include(h => h.Film)
+                    .ThenInclude(f => f.FilmGenres)
+                        .ThenInclude(fg => fg.Genre)
+                .OrderByDescending(h => h.ViewedAt)
+                .Take(20)
+                .ToListAsync();
+
+            var filmIds = history.Select(h => h.FilmId).ToList();
+
+            var scores = await _context.UserRatings
+                .AsNoTracking()
+                .Where(r => r.UserId == user.Id && filmIds.Contains(r.FilmId))
+                .ToDictionaryAsync(r => r.FilmId, r => r.Score);
+
+            model.History = history
+                .Select(h => new HistoryItemViewModel
+                {
+                    Film = h.Film,
+                    ViewedAt = h.ViewedAt,
+                    Progress = h.Progress ?? 0,
+                    Completed = h.Completed,
+                    Score = scores.TryGetValue(h.FilmId, out int score) ? score : (int?)null
+                })
+                .ToList();
 
             return View(model);
         }

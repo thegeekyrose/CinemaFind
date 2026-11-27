@@ -1,0 +1,149 @@
+﻿@model RecommendationsViewModel
+@{
+    ViewData["Title"] = "Recommended for you";
+    var taste = Model.Taste;
+    int rank = 0;
+}
+
+<div class="container-xl">
+    <div class="page-head">
+        <h1>Recommended for you</h1>
+        <p>Hi @Model.DisplayName, here is what we think you will enjoy next &mdash; and exactly why.</p>
+    </div>
+
+    <div class="taste-card">
+        <div class="row g-4 align-items-center">
+            <div class="col-lg-5">
+                <div class="text-muted small text-uppercase fw-bold mb-2" style="letter-spacing:.1em">Your taste profile</div>
+
+                @if (taste.TopGenres.Count > 0)
+                {
+                    <div class="mb-2">
+                        <span class="text-muted small me-1">Favourite genres</span>
+                        @foreach (var genre in taste.TopGenres)
+                        {
+                            <span class="tag-pill me-1">@genre</span>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <p class="mb-2 text-muted">We do not know your taste yet.</p>
+                }
+
+                @if (taste.ClusterId.HasValue)
+                {
+                    <div class="text-muted small">
+                        You share a taste with <strong class="text-white">@(taste.ClusterSize - 1) other viewers</strong>
+                        who love @string.Join(", ", taste.ClusterGenres).
+                    </div>
+                }
+                else if (taste.RatingsCount + taste.CompletedCount >= 3)
+                {
+                    <div class="text-muted small">Your taste is one of a kind &mdash; your picks are based on what you have rated and watched.</div>
+                }
+            </div>
+            <div class="col-lg-7">
+                <div class="stat-tiles">
+                    <div class="stat-tile"><strong>@taste.RatingsCount</strong><span>Ratings</span></div>
+                    <div class="stat-tile"><strong>@taste.WatchedCount</strong><span>Movies seen</span></div>
+                    <div class="stat-tile"><strong>@taste.CompletedCount</strong><span>Completed</span></div>
+                    <div class="stat-tile">
+                        <strong>@(taste.AverageGivenRating.HasValue ? taste.AverageGivenRating.Value.ToString("0.0") : "-")</strong>
+                        <span>Avg. you give</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (Model.IsColdStart)
+    {
+        <div class="alert alert-info">
+            <strong>We need to learn more about you.</strong>
+            Rate at least 6 movies (a mix of ones you loved and ones you did not) to unlock personal picks.
+            Until then you see what is popular in the community.
+            <a class="alert-link" asp-controller="Movies" asp-action="Index" asp-route-SortOrder="popular">Browse popular movies</a>
+        </div>
+    }
+
+    @foreach (var item in Model.Items)
+    {
+        rank++;
+        var film = item.Card.Film;
+
+        <article class="rec-item">
+            <a asp-controller="Movies" asp-action="Details" asp-route-id="@film.Id">
+                <partial name="_Poster" model="film" />
+            </a>
+
+            <div>
+                <div class="rank">#@rank</div>
+                <h3><a asp-controller="Movies" asp-action="Details" asp-route-id="@film.Id">@film.Title</a></h3>
+                <div class="text-muted small">
+                    @film.ReleaseDate?.Year
+                    @if (film.RuntimeMinutes.HasValue)
+                    {
+                        <text> &middot; @film.RuntimeMinutes min</text>
+                    }
+                    &middot; @string.Join(", ", film.FilmGenres.Select(g => g.Genre.Name).OrderBy(n => n))
+                    @if (item.Card.AverageRating.HasValue)
+                    {
+                        <text> &middot; </text><span class="text-warning">&#9733; @item.Card.AverageRating.Value.ToString("0.0")</span>
+                    }
+                </div>
+
+                <p class="synopsis">@film.Synopsis</p>
+
+                <div class="mb-2"><span class="tag-pill green">@item.ShortReason</span></div>
+
+                <ul class="why-list">
+                    @foreach (var reason in item.Reasons)
+                    {
+                        <li>@reason</li>
+                    }
+                </ul>
+
+                @if (item.DecisionPath.Count > 0)
+                {
+                    <div class="path">
+                        <span>What we looked at:</span>
+                        @foreach (var step in item.DecisionPath)
+                        {
+                            <span class="step-chip">@step</span>
+                        }
+                    </div>
+                }
+            </div>
+
+            <div class="match-col">
+                <div class="match-ring" style="--p: @item.MatchPercent">
+                    <div><div><strong>@item.MatchPercent%</strong><small>match</small></div></div>
+                </div>
+
+                <div class="mt-3">
+                    <div class="meter" title="How likely you are to enjoy it, based on your own ratings">
+                        <span>Your ratings</span>
+                        <div class="bar"><i class="m-a" style="width:@((int)Math.Round(item.Id3Probability * 100))%"></i></div>
+                        <b>@((int)Math.Round(item.Id3Probability * 100))</b>
+                    </div>
+                    <div class="meter" title="How often people who watched your movies also watched this one">
+                        <span>Watched with</span>
+                        <div class="bar"><i class="m-b" style="width:@((int)Math.Round(item.AprioriConfidence * 100))%"></i></div>
+                        <b>@((int)Math.Round(item.AprioriConfidence * 100))</b>
+                    </div>
+                    <div class="meter" title="Share of viewers with a taste like yours who loved it">
+                        <span>Similar fans</span>
+                        <div class="bar"><i class="m-c" style="width:@((int)Math.Round(item.ClusterShare * 100))%"></i></div>
+                        <b>@((int)Math.Round(item.ClusterShare * 100))</b>
+                    </div>
+                </div>
+            </div>
+        </article>
+    }
+
+    <p class="text-muted small mt-4">
+        The match score combines your own ratings, what viewers with a similar taste loved and what people often watch together.
+        Rate more movies to make it even sharper.
+    </p>
+</div>

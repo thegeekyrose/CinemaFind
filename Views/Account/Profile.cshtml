@@ -1,63 +1,86 @@
-﻿@model CinemaFind.Models.ViewModels.AccountProfileViewModel
-
+﻿@model AccountProfileViewModel
 @{
-    ViewData["Title"] = "My Account";
+    ViewData["Title"] = "My account";
+    var taste = Model.Taste;
+    string initial = string.IsNullOrEmpty(Model.DisplayName) ? "?" : Model.DisplayName.Substring(0, 1).ToUpperInvariant();
 }
 
-<div class="container py-5">
-    <div class="row justify-content-center">
-        <div class="col-12 col-md-8 col-lg-6">
+<div class="container-xl py-4">
+    <div class="taste-card">
+        <div class="profile-head">
+            @if (!string.IsNullOrWhiteSpace(Model.ProfilePictureUrl))
+            {
+                <img class="avatar-img" src="@Model.ProfilePictureUrl" alt="Profile picture" />
+            }
+            else
+            {
+                <span class="cf-avatar lg">@initial</span>
+            }
 
-            <div class="card shadow-sm">
-                <div class="card-body p-4">
-
-                    <h1 class="h3 fw-bold mb-4">
-                        My Account
-                    </h1>
-
-                    @if (!string.IsNullOrWhiteSpace(Model.ProfilePictureUrl))
+            <div class="flex-grow-1">
+                <h1 class="h3 mb-1">@Model.DisplayName</h1>
+                <div class="text-muted">@Model.Email</div>
+                <div class="mt-2">
+                    @foreach (var genre in taste.TopGenres)
                     {
-                        <img src="@Model.ProfilePictureUrl"
-                             alt="Profile picture"
-                             class="rounded-circle mb-3"
-                             style="width: 100px; height: 100px; object-fit: cover;" />
+                        <span class="tag-pill me-1">@genre</span>
                     }
-
-                    <div class="mb-3">
-                        <label class="form-label text-muted">
-                            Display Name
-                        </label>
-
-                        <p class="fw-semibold">
-                            @Model.DisplayName
-                        </p>
-                    </div>
-
-                    <div class="mb-3">
-                        <label class="form-label text-muted">
-                            Email Address
-                        </label>
-
-                        <p class="fw-semibold">
-                            @Model.Email
-                        </p>
-                    </div>
-
-                    <hr />
-
-                    <p class="text-muted small">
-                        Your account is managed by CinemaFind.
-                    </p>
-
-                    <a asp-controller="Movies"
-                       asp-action="Index"
-                       class="btn btn-outline-primary">
-                        Back to Movies
-                    </a>
-
                 </div>
             </div>
 
+            <a class="btn btn-primary" asp-controller="Recommendations" asp-action="Index">See my recommendations</a>
         </div>
+
+        <div class="stat-tiles mt-4">
+            <div class="stat-tile"><strong>@taste.RatingsCount</strong><span>Ratings</span></div>
+            <div class="stat-tile"><strong>@taste.WatchedCount</strong><span>Movies seen</span></div>
+            <div class="stat-tile"><strong>@taste.CompletedCount</strong><span>Completed</span></div>
+            <div class="stat-tile">
+                <strong>@(taste.AverageGivenRating.HasValue ? taste.AverageGivenRating.Value.ToString("0.0") : "-")</strong>
+                <span>Avg. you give</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="panel">
+        <h3>Recent viewing history</h3>
+        <p class="hint">Your last 20 movies.</p>
+
+        @if (Model.History.Count == 0)
+        {
+            <div class="empty-state">
+                <p class="mb-2">You have not watched anything yet.</p>
+                <a class="btn btn-outline-primary" asp-controller="Movies" asp-action="Index">Find something to watch</a>
+            </div>
+        }
+
+        @foreach (var item in Model.History)
+        {
+            <div class="history-row">
+                <a class="mini-poster" asp-controller="Movies" asp-action="Details" asp-route-id="@item.Film.Id">
+                    <partial name="_Poster" model="item.Film" />
+                </a>
+                <div>
+                    <a class="fw-semibold" asp-controller="Movies" asp-action="Details" asp-route-id="@item.Film.Id">@item.Film.Title</a>
+                    <div class="text-muted small">
+                        @item.Film.ReleaseDate?.Year &middot; watched @item.ViewedAt.ToString("MMM d, yyyy")
+                    </div>
+                </div>
+                <div class="progress-col">
+                    <div class="progress"><div class="progress-bar" style="width:@item.Progress%"></div></div>
+                    <div class="small text-muted mt-1">@(item.Completed ? "Completed" : item.Progress + "% watched")</div>
+                </div>
+                <div class="score-col text-end">
+                    @if (item.Score.HasValue)
+                    {
+                        <span class="text-warning fw-bold">&#9733; @item.Score</span>
+                    }
+                    else
+                    {
+                        <span class="text-muted small">not rated</span>
+                    }
+                </div>
+            </div>
+        }
     </div>
 </div>

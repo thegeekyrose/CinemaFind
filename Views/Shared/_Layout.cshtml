@@ -1,108 +1,140 @@
-﻿<!DOCTYPE html>
+﻿@{
+    var controller = ViewContext.RouteData.Values["controller"]?.ToString() ?? string.Empty;
+    var action = ViewContext.RouteData.Values["action"]?.ToString() ?? string.Empty;
+
+    string Active(string c, string? a = null) =>
+        controller == c && (a == null || action == a) ? "active" : string.Empty;
+
+    bool isAuthenticated = User.Identity?.IsAuthenticated == true;
+    string userName = User.Identity?.Name ?? "?";
+    string shortName = userName.Contains('@') ? userName.Split('@')[0] : userName;
+    string initial = shortName.Length > 0 ? shortName.Substring(0, 1).ToUpperInvariant() : "?";
+}
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0a0c10" />
     <title>@ViewData["Title"] - CinemaFind</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/CinemaFind.styles.css" asp-append-version="true" />
 </head>
 <body>
     <header>
-        <nav class="navbar navbar-expand-sm navbar-toggleable-sm navbar-light bg-white border-bottom box-shadow mb-3">
-            <div class="container-fluid">
-                <a class="navbar-brand" asp-area="" asp-controller="Home" asp-action="Index">CinemaFind</a>
-                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse" aria-controls="navbarSupportedContent"
-                        aria-expanded="false" aria-label="Toggle navigation">
+        <nav class="navbar navbar-expand-lg cf-nav" id="cfNavbar">
+            <div class="container-xl">
+                <a class="navbar-brand cf-brand" asp-controller="Home" asp-action="Index">
+                    <span class="cf-brand-mark">&#9654;</span>
+                    <span>Cinema<span class="accent">Find</span></span>
+                </a>
+
+                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#cfNav"
+                        aria-controls="cfNav" aria-expanded="false" aria-label="Toggle navigation">
                     <span class="navbar-toggler-icon"></span>
                 </button>
-                <div class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
-                    <ul class="navbar-nav flex-grow-1">
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" 
-                            asp-area="" 
-                            asp-controller="Home" 
-                            asp-action="Index">Home</a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark"
-                               asp-area=""
-                               asp-controller="Movies"
-                               asp-action="Index">
-                                Movies
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-controller="Home" asp-action="Privacy">Privacy</a>
-                        </li>
-                    </ul>
 
-                    <ul class="navbar-nav ms-auto">
-
-                        @if (User.Identity?.IsAuthenticated == true)
+                <div class="collapse navbar-collapse" id="cfNav">
+                    <ul class="navbar-nav me-auto mb-2 mb-lg-0 ms-lg-3">
+                        <li class="nav-item">
+                            <a class="nav-link @Active("Home", "Index")" asp-controller="Home" asp-action="Index">Home</a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link @Active("Movies")" asp-controller="Movies" asp-action="Index">Browse</a>
+                        </li>
+                        @if (isAuthenticated)
                         {
                             <li class="nav-item">
-                                <span class="nav-link">
-                                    Hello, @User.Identity.Name
-                                </span>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link"
-                                   asp-controller="Account"
-                                   asp-action="Profile">
-                                    My Account
-                                </a>
-                            </li>
-                            <li class="nav-item">
-                                <form asp-controller="Account"
-                                      asp-action="Logout"
-                                      method="post"
-                                      class="d-inline">
-
-                                    @Html.AntiForgeryToken()
-
-                                    <button type="submit" class="nav-link btn btn-link">
-                                        Sign Out
-                                    </button>
-                                </form>
+                                <a class="nav-link @Active("Recommendations", "Index")" asp-controller="Recommendations" asp-action="Index">For You</a>
                             </li>
                         }
-                        else
-                        {
-                            <li class="nav-item">
-                                <a class="nav-link"
-                                   asp-controller="Account"
-                                   asp-action="Login">
-                                    Sign In
-                                </a>
-                            </li>
-
-                            <li class="nav-item">
-                                <a class="nav-link"
-                                   asp-controller="Account"
-                                   asp-action="Register">
-                                    Register
-                                </a>
-                            </li>
-                        }
-
                     </ul>
+
+                    <form class="cf-search me-lg-3" asp-controller="Movies" asp-action="Index" method="get" role="search">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m21 21-4.3-4.3"></path></svg>
+                        <input type="search" name="SearchQuery" placeholder="Search titles, actors, directors..." aria-label="Search movies" />
+                    </form>
+
+                    @if (isAuthenticated)
+                    {
+                        <div class="dropdown">
+                            <button class="cf-avatar" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Account menu">@initial</button>
+                            <ul class="dropdown-menu dropdown-menu-end">
+                                <li><span class="dropdown-item-text small text-muted">Signed in as<br /><strong class="text-white">@shortName</strong></span></li>
+                                <li><hr class="dropdown-divider" /></li>
+                                <li><a class="dropdown-item" asp-controller="Account" asp-action="Profile">My account</a></li>
+                                <li><a class="dropdown-item" asp-controller="Recommendations" asp-action="Index">My recommendations</a></li>
+                                <li><hr class="dropdown-divider" /></li>
+                                <li>
+                                    <form asp-controller="Account" asp-action="Logout" method="post">
+                                        <button type="submit" class="dropdown-item">Sign out</button>
+                                    </form>
+                                </li>
+                            </ul>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="d-flex gap-2">
+                            <a class="btn btn-outline-secondary btn-sm px-3" asp-controller="Account" asp-action="Login">Sign in</a>
+                            <a class="btn btn-primary btn-sm px-3" asp-controller="Account" asp-action="Register">Join free</a>
+                        </div>
+                    }
                 </div>
             </div>
         </nav>
     </header>
-    <div class="container">
-        <main role="main" class="pb-3">
-            @RenderBody()
-        </main>
-    </div>
 
-    <footer class="border-top footer text-muted">
-        <div class="container">
-            &copy; 2026 - CinemaFind - <a asp-area="" asp-controller="Home" asp-action="Privacy">Privacy</a>
+    <main role="main">
+        @RenderBody()
+    </main>
+
+    <footer class="cf-footer">
+        <div class="container-xl">
+            <div class="row g-4">
+                <div class="col-md-5">
+                    <a class="cf-brand mb-2" asp-controller="Home" asp-action="Index">
+                        <span class="cf-brand-mark">&#9654;</span>
+                        <span>Cinema<span class="accent">Find</span></span>
+                    </a>
+                    <p class="mt-2 mb-0" style="max-width: 340px">
+                        Discover your next favourite movie. Rate what you watch and get picks that fit your taste.
+                    </p>
+                </div>
+                <div class="col-6 col-md-3 col-lg-2 offset-lg-2">
+                    <div class="footer-title">Explore</div>
+                    <ul class="footer-links">
+                        <li><a asp-controller="Home" asp-action="Index">Home</a></li>
+                        <li><a asp-controller="Movies" asp-action="Index">All movies</a></li>
+                        <li><a asp-controller="Movies" asp-action="Index" asp-route-SortOrder="rating">Top rated</a></li>
+                        <li><a asp-controller="Movies" asp-action="Index" asp-route-SortOrder="year_desc">New releases</a></li>
+                    </ul>
+                </div>
+                <div class="col-6 col-md-4 col-lg-3">
+                    <div class="footer-title">Account</div>
+                    <ul class="footer-links">
+                        @if (isAuthenticated)
+                        {
+                            <li><a asp-controller="Account" asp-action="Profile">My account</a></li>
+                            <li><a asp-controller="Recommendations" asp-action="Index">For you</a></li>
+                        }
+                        else
+                        {
+                            <li><a asp-controller="Account" asp-action="Login">Sign in</a></li>
+                            <li><a asp-controller="Account" asp-action="Register">Create account</a></li>
+                        }
+                        <li><a asp-controller="Home" asp-action="Privacy">Privacy</a></li>
+                    </ul>
+                </div>
+            </div>
+            <div class="footer-bottom">&copy; 2026 CinemaFind. All rights reserved.</div>
         </div>
     </footer>
+
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>

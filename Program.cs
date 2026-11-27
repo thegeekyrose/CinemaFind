@@ -1,12 +1,16 @@
-using CinemaFind.Data;
+﻿using CinemaFind.Data;
 using CinemaFind.Models;
+using CinemaFind.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-var connectionString = builder.Configuration.GetConnectionString("DefaultConnection") ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
+var connectionString = builder.Configuration
+    .GetConnectionString("DefaultConnection") 
+     ?? throw new InvalidOperationException(
+         "Connection string 'DefaultConnection' not found.");
+
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseSqlServer(connectionString));
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
@@ -15,10 +19,8 @@ builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 builder.Services
     .AddDefaultIdentity<ApplicationUser>(options =>
     {
-        // Account requirements
         options.User.RequireUniqueEmail = true;
 
-        // Password requirements
         options.Password.RequiredLength = 8;
         options.Password.RequiredUniqueChars = 1;
         options.Password.RequireDigit = true;
@@ -26,19 +28,22 @@ builder.Services
         options.Password.RequireUppercase = true;
         options.Password.RequireNonAlphanumeric = false;
 
-        // Account lockout
         options.Lockout.DefaultLockoutTimeSpan =
             TimeSpan.FromMinutes(15);
 
         options.Lockout.MaxFailedAccessAttempts = 5;
         options.Lockout.AllowedForNewUsers = true;
 
-        // Email confirmation
         options.SignIn.RequireConfirmedAccount = false;
         options.SignIn.RequireConfirmedEmail = false;
     })
     .AddEntityFrameworkStores<ApplicationDbContext>();
 
+
+// NEW: in-memory cache + the recommendation service (DBSCAN + Apriori + ID3).
+builder.Services.AddMemoryCache();
+builder.Services.AddScoped<IRecommendationService, RecommendationService>();
+builder.Services.AddScoped<PosterImporter>();
 
 builder.Services.AddControllersWithViews();
 
@@ -51,7 +56,31 @@ if (app.Environment.IsDevelopment())
     var context = scope.ServiceProvider
         .GetRequiredService<ApplicationDbContext>();
 
+    // NEW: make sure the schema is up to date, then add the sample data.
+    await context.Database.MigrateAsync();
     await DbSeeder.SeedAsync(context);
+
+    // NEW: download posters for films that do not have one yet (background, needs internet).
+    _ = Task.Run(async () =>
+    {
+        try
+        {
+            using var importScope = app.Services.CreateScope();
+
+            var importer = importScope.ServiceProvider
+                .GetRequiredService<PosterImporter>();
+
+            await importer.ImportMissingAsync(app.Lifetime.ApplicationStopping);
+        }
+        catch (OperationCanceledException)
+        {
+            // application is shutting down
+        }
+        catch (Exception ex)
+        {
+            app.Logger.LogWarning(ex, "Poster import failed.");
+        }
+    });
 }
 
 
